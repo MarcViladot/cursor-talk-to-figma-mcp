@@ -154,6 +154,8 @@ async function handleCommand(command, params) {
       return await setStrokeColor(params);
     case "move_node":
       return await moveNode(params);
+    case "set_rotation":
+      return await setRotation(params);
     case "resize_node":
       return await resizeNode(params);
     case "delete_node":
@@ -262,6 +264,8 @@ async function handleCommand(command, params) {
       return await createSection(params);
     case "set_parent":
       return await setParent(params);
+    case "create_svg":
+      return await createSvg(params);
     default:
       throw new Error(`Unknown command: ${command}`);
   }
@@ -1184,6 +1188,51 @@ async function createSection(params) {
   };
 }
 
+async function createSvg(params) {
+  const { svg, x = 0, y = 0, width, height, name, parentId } = params || {};
+
+  if (!svg || typeof svg !== "string") {
+    throw new Error("Missing svg parameter");
+  }
+
+  const node = figma.createNodeFromSvg(svg);
+  if (name) {
+    node.name = name;
+  }
+
+  if (parentId) {
+    const parentNode = await figma.getNodeByIdAsync(parentId);
+    if (!parentNode) {
+      throw new Error(`Parent node not found with ID: ${parentId}`);
+    }
+    if (!("appendChild" in parentNode)) {
+      throw new Error(`Parent node does not support children: ${parentId}`);
+    }
+    parentNode.appendChild(node);
+  } else {
+    figma.currentPage.appendChild(node);
+  }
+
+  node.x = x;
+  node.y = y;
+  if (width && height) {
+    node.rescale(width / node.width);
+    if (Math.abs(node.height - height) > 0.5) {
+      node.resize(node.width, height);
+    }
+  }
+
+  return {
+    id: node.id,
+    name: node.name,
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height,
+    parentId: node.parent ? node.parent.id : undefined,
+  };
+}
+
 async function setParent(params) {
   const { nodeId, parentId, x, y, index } = params || {};
 
@@ -1249,6 +1298,51 @@ async function setParent(params) {
     x: "x" in node ? node.x : undefined,
     y: "y" in node ? node.y : undefined,
     index: parentNode.children.indexOf(node),
+  };
+}
+
+async function setRotation(params) {
+  const { nodeId, rotation, pivot = "center" } = params || {};
+
+  if (!nodeId) {
+    throw new Error("Missing nodeId parameter");
+  }
+  if (typeof rotation !== "number" || !isFinite(rotation)) {
+    throw new Error("Missing or invalid rotation parameter");
+  }
+
+  const node = await figma.getNodeByIdAsync(nodeId);
+  if (!node) {
+    throw new Error(`Node not found with ID: ${nodeId}`);
+  }
+  if (!("relativeTransform" in node) || !("width" in node)) {
+    throw new Error(`Node does not support rotation: ${nodeId}`);
+  }
+
+  if (pivot === "topLeft") {
+    node.rotation = rotation;
+  } else {
+    // Rotate around the node's own centre so it stays where it was placed.
+    const w = node.width;
+    const h = node.height;
+    const [[a, b, tx], [c, d, ty]] = node.relativeTransform;
+    const cx = a * (w / 2) + b * (h / 2) + tx;
+    const cy = c * (w / 2) + d * (h / 2) + ty;
+    const rad = (rotation * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    node.relativeTransform = [
+      [cos, sin, cx - (cos * (w / 2) + sin * (h / 2))],
+      [-sin, cos, cy - (-sin * (w / 2) + cos * (h / 2))],
+    ];
+  }
+
+  return {
+    id: node.id,
+    name: node.name,
+    rotation: node.rotation,
+    x: node.x,
+    y: node.y,
   };
 }
 

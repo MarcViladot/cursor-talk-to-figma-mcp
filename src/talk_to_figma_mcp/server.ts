@@ -715,6 +715,40 @@ server.tool(
   }
 );
 
+// Set Rotation Tool
+server.tool(
+  "set_rotation",
+  "Rotate a node in Figma. Rotation is in degrees, counter-clockwise like Figma's rotation field. By default the node rotates around its own centre, so it stays where it was placed.",
+  {
+    nodeId: z.string().describe("The ID of the node to rotate"),
+    rotation: z.number().describe("Absolute rotation in degrees (counter-clockwise, as in Figma's UI)"),
+    pivot: z.enum(["center", "topLeft"]).optional().describe("Point to rotate around (default: center)"),
+  },
+  async ({ nodeId, rotation, pivot }: any) => {
+    try {
+      const result = await sendCommandToFigma("set_rotation", { nodeId, rotation, pivot });
+      const typedResult = result as { name: string; rotation: number };
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Rotated node "${typedResult.name}" to ${typedResult.rotation}°`,
+          },
+        ],
+      };
+    } catch (error) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error rotating node: ${error instanceof Error ? error.message : String(error)}`,
+          },
+        ],
+      };
+    }
+  }
+);
+
 // Clone Node Tool
 server.tool(
   "clone_node",
@@ -2625,6 +2659,7 @@ type FigmaCommand =
   | "set_fill_color"
   | "set_stroke_color"
   | "move_node"
+  | "set_rotation"
   | "resize_node"
   | "delete_node"
   | "delete_multiple_nodes"
@@ -2657,7 +2692,8 @@ type FigmaCommand =
   | "set_image_fill"
   | "rename_node"
   | "create_section"
-  | "set_parent";
+  | "set_parent"
+  | "create_svg";
 
 type CommandParams = {
   get_document_info: Record<string, never>;
@@ -3279,6 +3315,38 @@ server.tool(
             type: "text",
             text: `Error setting parent: ${error instanceof Error ? error.message : String(error)
               }`,
+          },
+        ],
+      };
+    }
+  }
+);
+
+server.tool(
+  "create_svg",
+  "Import an SVG string as editable vector layers (figma.createNodeFromSvg). Gradients, clip paths and groups are preserved",
+  {
+    svg: z.string().describe("The full SVG markup"),
+    x: z.number().optional().describe("X position (relative to the parent when parentId is set)"),
+    y: z.number().optional().describe("Y position (relative to the parent when parentId is set)"),
+    width: z.number().positive().optional().describe("Optional width to scale the imported node to (with height)"),
+    height: z.number().positive().optional().describe("Optional height to scale the imported node to (with width)"),
+    name: z.string().optional().describe("Optional layer name"),
+    parentId: z.string().optional().describe("Optional parent node ID (frame, group or section)"),
+  },
+  async ({ svg, x, y, width, height, name, parentId }: any) => {
+    try {
+      const result = await sendCommandToFigma("create_svg", { svg, x, y, width, height, name, parentId });
+      const typedResult = result as { id: string; name: string };
+      return {
+        content: [{ type: "text", text: `Created SVG node "${typedResult.name}" with ID: ${typedResult.id}` }],
+      };
+    } catch (error) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error creating SVG: ${error instanceof Error ? error.message : String(error)}`,
           },
         ],
       };
